@@ -1,0 +1,24 @@
+{
+  "uid": "72141",
+  "harness": "Codex CLI",
+  "snapshotUrl": "https://github.com/RobertaWilde/portaudio/commit/e7ea3fa99c1a974f4f3d1b12d74c73f558292957",
+  "harnessVersion": "codex-cli 0.167.2",
+  "operatingSystem": "Ubuntu 26.04.1 LTS",
+  "operatingSystemCell": [
+    "MacOS/Linux"
+  ],
+  "outputDirectory": "/home/dev/feedback/uid72141",
+  "wslDistro": "Ubuntu-26.04",
+  "B": {
+    "success": true,
+    "side": "B",
+    "distro": "Ubuntu-26.04",
+    "sessionId": "01a24dbd-5f6a-72d1-aada-f9a46b9704d3",
+    "turnId": "01a24dbd-5f8b-7a23-baff-e2c82a2bcef6",
+    "commitSha": "55c574b7439a547b70fbc46022e936dcc340bd71",
+    "commitUrl": "https://github.com/RobertaWilde/portaudio/commit/55c574b7439a547b70fbc46022e936dcc340bd71",
+    "remoteBranch": "72141-B",
+    "tracePath": "/home/dev/feedback/uid72141/artifacts/trace.jsonl",
+    "attempts": 2
+  }
+}

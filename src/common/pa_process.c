@@ -118,6 +118,11 @@ PaError PaUtil_InitializeBufferProcessor( PaUtilBufferProcessor* bp,
     bp->tempOutputBuffer = 0;
     bp->tempOutputBufferPtrs = 0;
 
+    /* Drift estimation is opt-in; see PaUtil_SetBufferProcessorClockDrift. */
+    bp->clockDriftTable = 0;
+    bp->clockDriftDevice = paNoDevice;
+    bp->clockDriftBytesPerFrame = 0.0;
+
     bp->framesPerUserBuffer = framesPerUserBuffer;
     bp->framesPerHostBuffer = framesPerHostBuffer;
 
@@ -430,6 +435,42 @@ void PaUtil_ResetBufferProcessor( PaUtilBufferProcessor* bp )
         tempOutputBufferSize =
             bp->framesPerTempBuffer * bp->bytesPerUserOutputSample * bp->outputChannelCount;
         memset( bp->tempOutputBuffer, 0, tempOutputBufferSize );
+    }
+}
+
+
+void PaUtil_SetBufferProcessorClockDrift( PaUtilBufferProcessor* bp,
+        PaUtilClockDriftTable *table, PaDeviceIndex device )
+{
+    bp->clockDriftTable = table;
+    bp->clockDriftDevice = device;
+
+    /* Count host bytes per frame across the enabled directions. The ratio
+       used by the estimator is independent of the absolute channel count,
+       but using the host format keeps the byte count meaningful. */
+    bp->clockDriftBytesPerFrame = 0.0;
+    if( bp->inputChannelCount > 0 )
+        bp->clockDriftBytesPerFrame +=
+                (double)bp->inputChannelCount * bp->bytesPerHostInputSample;
+    if( bp->outputChannelCount > 0 )
+        bp->clockDriftBytesPerFrame +=
+                (double)bp->outputChannelCount * bp->bytesPerHostOutputSample;
+}
+
+
+static void UpdateClockDriftForCallback( PaUtilBufferProcessor* bp,
+        unsigned long frameCount )
+{
+    if( bp->clockDriftTable && bp->clockDriftBytesPerFrame > 0.0
+            && frameCount > 0 )
+    {
+        /* Update before invoking the user callback so every callback sees
+           its own frame count already reflected in the table. */
+        PaUtil_ClockDriftUpdate( bp->clockDriftTable, bp->clockDriftDevice,
+                (double)frameCount,
+                (double)frameCount * bp->clockDriftBytesPerFrame,
+                bp->clockDriftBytesPerFrame / bp->samplePeriod,
+                PaUtil_GetTime() );
     }
 }
 
@@ -876,6 +917,8 @@ static unsigned long NonAdaptingProcess( PaUtilBufferProcessor *bp,
                 }
             }
 
+            UpdateClockDriftForCallback( bp, frameCount );
+
             *streamCallbackResult = bp->streamCallback( userInput, userOutput,
                     frameCount, bp->timeInfo, bp->callbackStatusFlags, bp->userData );
 
@@ -1058,6 +1101,8 @@ static unsigned long AdaptingInputOnlyProcess( PaUtilBufferProcessor *bp,
             {
                 bp->timeInfo->outputBufferDacTime = 0;
 
+                UpdateClockDriftForCallback( bp, bp->framesPerUserBuffer );
+
                 *streamCallbackResult = bp->streamCallback( userInput, userOutput,
                         bp->framesPerUserBuffer, bp->timeInfo,
                         bp->callbackStatusFlags, bp->userData );
@@ -1119,6 +1164,8 @@ static unsigned long AdaptingOutputOnlyProcess( PaUtilBufferProcessor *bp,
             }
 
             bp->timeInfo->inputBufferAdcTime = 0;
+
+            UpdateClockDriftForCallback( bp, bp->framesPerUserBuffer );
 
             *streamCallbackResult = bp->streamCallback( userInput, userOutput,
                     bp->framesPerUserBuffer, bp->timeInfo,
@@ -1453,6 +1500,8 @@ static unsigned long AdaptingProcess( PaUtilBufferProcessor *bp,
                 }
 
                 /* call streamCallback */
+
+                UpdateClockDriftForCallback( bp, bp->framesPerUserBuffer );
 
                 *streamCallbackResult = bp->streamCallback( userInput, userOutput,
                         bp->framesPerUserBuffer, bp->timeInfo,

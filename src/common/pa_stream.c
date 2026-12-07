@@ -93,12 +93,21 @@ void PaUtil_InitializeStreamRepresentation( PaUtilStreamRepresentation *streamRe
     streamRepresentation->streamInfo.inputLatency = 0.;
     streamRepresentation->streamInfo.outputLatency = 0.;
     streamRepresentation->streamInfo.sampleRate = 0.;
+
+    PaUtil_ClockDriftInitializeTable( &streamRepresentation->clockDriftTable,
+            0.0, 0.0, 0, 0 );
 }
 
 
 void PaUtil_TerminateStreamRepresentation( PaUtilStreamRepresentation *streamRepresentation )
 {
     streamRepresentation->magic = 0;
+}
+
+
+PaUtilClockDriftTable* PaUtil_GetStreamClockDriftTable( PaStream *stream )
+{
+    return &PA_STREAM_REP( stream )->clockDriftTable;
 }
 
 

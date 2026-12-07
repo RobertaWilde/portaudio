@@ -1,0 +1,17 @@
+{
+  "root": "/home/dev/feedback/uid72141",
+  "B": "/home/dev/feedback/uid72141",
+  "sha": "e7ea3fa99c1a974f4f3d1b12d74c73f558292957",
+  "wslDistro": "Ubuntu-26.04",
+  "source": {
+    "owner": "PortAudio",
+    "repo": "portaudio",
+    "sha": "e7ea3fa99c1a974f4f3d1b12d74c73f558292957"
+  },
+  "fork": {
+    "owner": "RobertaWilde",
+    "repo": "portaudio",
+    "cloneUrl": "https://github.com/RobertaWilde/portaudio.git"
+  },
+  "at": "2026-12-07T16:54:41.558Z"
+}

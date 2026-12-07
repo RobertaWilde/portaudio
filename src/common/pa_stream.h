@@ -48,6 +48,7 @@
 
 
 #include "portaudio.h"
+#include "pa_clockdrift.h"
 
 #ifdef __cplusplus
 extern "C"
@@ -152,6 +153,9 @@ typedef struct PaUtilStreamRepresentation {
     PaStreamFinishedCallback *streamFinishedCallback;
     void *userData;
     PaStreamInfo streamInfo;
+    PaUtilClockDriftTable clockDriftTable; /**< Per-stream device clock drift table.
+                                                 Updated by the buffer processor when
+                                                 the host API enables it. */
 } PaUtilStreamRepresentation;
 
 
@@ -196,6 +200,16 @@ PaError PaUtil_ValidateStreamPointer( PaStream *stream );
 */
 #define PA_STREAM_INTERFACE( stream )\
     PA_STREAM_REP( (stream) )->streamInterface
+
+
+/** Return the per-stream clock drift table.
+
+ @param stream A valid stream pointer.
+ @return The table owned by the stream representation. It contains one row
+         per device used by the stream and is updated from the callback path
+         when the host API enables drift estimation.
+*/
+PaUtilClockDriftTable* PaUtil_GetStreamClockDriftTable( PaStream *stream );
 
 
 

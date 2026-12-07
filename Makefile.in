@@ -49,6 +49,7 @@ PA_LDFLAGS = $(LDFLAGS) $(SHARED_FLAGS) -rpath $(libdir) -no-undefined \
 
 COMMON_OBJS = \
 	src/common/pa_allocation.o \
+	src/common/pa_clockdrift.o \
 	src/common/pa_converters.o \
 	src/common/pa_cpuload.o \
 	src/common/pa_dither.o \
@@ -99,6 +100,7 @@ TESTS = \
 	bin/patest_buffer \
 	bin/patest_callbackstop \
 	bin/patest_clip \
+	bin/patest_clockdrift \
 	bin/patest_dither \
 	bin/patest_flex \
 	bin/patest_hang \

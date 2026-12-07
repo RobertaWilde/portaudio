@@ -3028,6 +3028,21 @@ static PaError OpenStream( struct PaUtilHostApiRepresentation *hostApi,
                     sampleRate, streamFlags, framesPerBuffer, stream->maxFramesPerHostBuffer,
                     hostBufferSizeMode, callback, userData ) );
 
+    if( numInputChannels > 0 )
+    {
+        /* Recording is the case where device clock drift is most visible:
+           a slow ADC makes the captured file shorter than wall-clock time. */
+        PaUtil_SetBufferProcessorClockDrift( &stream->bufferProcessor,
+                &stream->streamRepresentation.clockDriftTable,
+                inputParameters->device );
+    }
+    else if( numOutputChannels > 0 )
+    {
+        PaUtil_SetBufferProcessorClockDrift( &stream->bufferProcessor,
+                &stream->streamRepresentation.clockDriftTable,
+                outputParameters->device );
+    }
+
     /* Ok, buffer processor is initialized, now we can deduce it's latency */
     if( numInputChannels > 0 )
         stream->streamRepresentation.streamInfo.inputLatency = inputLatency + (PaTime)(

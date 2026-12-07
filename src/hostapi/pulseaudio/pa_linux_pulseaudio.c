@@ -1344,6 +1344,19 @@ PaError OpenStream( struct PaUtilHostApiRepresentation *hostApi,
         goto openstream_error;
     }
 
+    if( inputChannelCount > 0 )
+    {
+        PaUtil_SetBufferProcessorClockDrift( &stream->bufferProcessor,
+                &stream->streamRepresentation.clockDriftTable,
+                inputParameters->device );
+    }
+    else if( outputChannelCount > 0 )
+    {
+        PaUtil_SetBufferProcessorClockDrift( &stream->bufferProcessor,
+                &stream->streamRepresentation.clockDriftTable,
+                outputParameters->device );
+    }
+
     /* inputLatency is specified in _seconds_ */
     stream->streamRepresentation.streamInfo.inputLatency =
         (PaTime) PaUtil_GetBufferProcessorInputLatencyFrames(

@@ -59,6 +59,8 @@ add_library(portaudio
   ${LIBRARY_BUILD_TYPE}
   src/common/pa_allocation.c
   src/common/pa_allocation.h
+  src/common/pa_clockdrift.c
+  src/common/pa_clockdrift.h
   src/common/pa_converters.c
   src/common/pa_converters.h
   src/common/pa_cpuload.c

@@ -203,6 +203,7 @@
 #include "portaudio.h"
 #include "pa_converters.h"
 #include "pa_dither.h"
+#include "pa_clockdrift.h"
 
 #ifdef __cplusplus
 extern "C"
@@ -310,6 +311,13 @@ typedef struct {
 
     PaStreamCallback *streamCallback;
     void *userData;
+
+    PaUtilClockDriftTable *clockDriftTable; /**< Drift table updated once per
+                                                 callback cycle, or NULL when
+                                                 drift estimation is disabled.
+                                                 @see PaUtil_SetBufferProcessorClockDrift */
+    PaDeviceIndex clockDriftDevice;         /**< Device tracked in clockDriftTable */
+    double clockDriftBytesPerFrame;         /**< Host bytes per frame used for the byte count */
 } PaUtilBufferProcessor;
 
 
@@ -404,6 +412,23 @@ void PaUtil_TerminateBufferProcessor( PaUtilBufferProcessor* bufferProcessor );
  @param bufferProcessor The buffer processor to reset.
 */
 void PaUtil_ResetBufferProcessor( PaUtilBufferProcessor* bufferProcessor );
+
+
+/** Enable device clock drift estimation for a buffer processor.
+
+ When enabled, PaUtil_EndBufferProcessing updates the
+ (device, sample count, system time, drift rate) table once for each callback
+ cycle with the number of frames actually processed and the current system
+ time. The update is O(1) and allocation-free.
+
+ @param bufferProcessor The buffer processor.
+ @param table The drift table to update, or NULL to disable estimation.
+ @param device The device index used as the table key. A stream that switches
+        devices must call this function again with the new device index; each
+        device gets its own table row.
+*/
+void PaUtil_SetBufferProcessorClockDrift( PaUtilBufferProcessor* bufferProcessor,
+        PaUtilClockDriftTable *table, PaDeviceIndex device );
 
 
 /** Retrieve the input latency of a buffer processor, in frames.
