@@ -63,6 +63,7 @@
 #include <sys/mman.h>
 #include <signal.h> /* For sig_atomic_t */
 #include <stdarg.h> /* For va_list */
+#include <stdlib.h>
 #ifdef PA_ALSA_DYNAMIC
     #include <dlfcn.h> /* For dlXXX functions */
 #endif
@@ -75,6 +76,7 @@
 #include "pa_stream.h"
 #include "pa_cpuload.h"
 #include "pa_process.h"
+#include "pa_latencyguard.h"
 #include "pa_endianness.h"
 #include "pa_debugprint.h"
 
@@ -758,6 +760,7 @@ typedef struct PaAlsaStream
     PaUtilStreamRepresentation streamRepresentation;
     PaUtilCpuLoadMeasurer cpuLoadMeasurer;
     PaUtilBufferProcessor bufferProcessor;
+    PaUtilLatencyGuardMonitor latencyGuard;
     PaUnixThread thread;
 
     unsigned long framesPerUserBuffer, maxFramesPerHostBuffer;
@@ -2415,6 +2418,65 @@ static unsigned long PaAlsa_GetFramesPerHostBuffer(unsigned long userFramesPerBu
     return frames;
 }
 
+static double PaAlsa_LatencyGuardEnvDouble( const char *name, double fallbackValue )
+{
+    const char *text = getenv( name );
+    char *end = NULL;
+    double milliseconds;
+
+    if( text == NULL || text[0] == '\0' )
+        return fallbackValue;
+
+    milliseconds = strtod( text, &end );
+    if( end == text || *end != '\0' || !( milliseconds >= 0.0 )
+            || milliseconds > 1000000.0 )
+        return fallbackValue;
+
+    return milliseconds;
+}
+
+static void PaAlsa_InitializeLatencyGuard( PaAlsaStream *stream,
+        const PaStreamParameters *outputParameters,
+        unsigned long framesPerBuffer, double sampleRate )
+{
+    PaUtilLatencyGuardPlan plan;
+    double budgetSeconds = ( outputParameters != NULL
+            && outputParameters->suggestedLatency > 0.0 )
+            ? outputParameters->suggestedLatency : 0.0;
+    double jitterSeconds = PaAlsa_LatencyGuardEnvDouble(
+            "PA_LATENCY_GUARD_JITTER_MS",
+            PA_UTIL_LATENCY_GUARD_DEFAULT_JITTER_SECONDS * 1000.0 ) / 1000.0;
+    double safetySeconds = PaAlsa_LatencyGuardEnvDouble(
+            "PA_LATENCY_GUARD_SAFETY_MS",
+            PA_UTIL_LATENCY_GUARD_DEFAULT_SAFETY_SECONDS * 1000.0 ) / 1000.0;
+    double workPerFrameMicroseconds = PaAlsa_LatencyGuardEnvDouble(
+            "PA_LATENCY_GUARD_WORK_US_PER_FRAME",
+            PA_UTIL_LATENCY_GUARD_DEFAULT_WORK_PER_FRAME_SECONDS * 1.0e6 );
+    unsigned long planningPeriod = ( framesPerBuffer == paFramesPerBufferUnspecified )
+            ? 256UL : framesPerBuffer;
+    double workSeconds = (double)planningPeriod * workPerFrameMicroseconds * 1.0e-6;
+    PaError result;
+
+    result = PaUtil_LatencyGuardMakePlan( &plan, sampleRate, budgetSeconds,
+            framesPerBuffer == paFramesPerBufferUnspecified ? 0 : framesPerBuffer,
+            0, jitterSeconds, workSeconds, safetySeconds );
+
+    if( result == paBufferTooSmall )
+    {
+        PA_DEBUG(( "%s: latency budget %.3f ms is below the guarded minimum "
+                "%.3f ms; runtime underrun monitoring remains active\n",
+                __FUNCTION__, budgetSeconds * 1000.0,
+                PaUtil_LatencyGuardGetLatencySeconds( &plan ) * 1000.0 ));
+    }
+    else if( result != paNoError )
+    {
+        PA_DEBUG(( "%s: latency guard plan failed with error %d\n",
+                __FUNCTION__, result ));
+    }
+
+    PaUtil_LatencyGuardInitializeMonitor( &stream->latencyGuard, &plan );
+}
+
 /** Determine size per host buffer.
  *
  * During this method call, the component's framesPerPeriod attribute gets computed, and the corresponding period size
@@ -3017,8 +3079,42 @@ static PaError OpenStream( struct PaUtilHostApiRepresentation *hostApi,
     PA_ENSURE( PaAlsaStream_Initialize( stream, alsaHostApi, inputParameters, outputParameters, sampleRate,
                 framesPerBuffer, callback, streamFlags, userData ) );
 
-    PA_ENSURE( PaAlsaStream_Configure( stream, inputParameters, outputParameters, sampleRate, framesPerBuffer,
+    PaAlsa_InitializeLatencyGuard( stream, outputParameters, framesPerBuffer, sampleRate );
+
+    {
+        const PaStreamParameters *configureOutputParameters = outputParameters;
+        PaStreamParameters guardedOutputParameters;
+        PaUtilLatencyGuardPolicy guardPolicy = PaUtil_LatencyGuardReadPolicy();
+
+        if( guardPolicy == paUtilLatencyGuardPolicyStrict
+                && !stream->latencyGuard.plan.feasible )
+        {
+            result = paBufferTooSmall;
+            goto error;
+        }
+
+        if( outputParameters != NULL
+                && guardPolicy == paUtilLatencyGuardPolicyFloor )
+        {
+            guardedOutputParameters = *outputParameters;
+            guardedOutputParameters.suggestedLatency =
+                    PaUtil_LatencyGuardEffectiveLatencySeconds(
+                            &stream->latencyGuard.plan,
+                            outputParameters->suggestedLatency );
+            configureOutputParameters = &guardedOutputParameters;
+            PA_DEBUG(( "%s: latency guard requested output latency %.3f ms "
+                    "(caller %.3f ms, safe minimum %.3f ms)\n",
+                    __FUNCTION__,
+                    guardedOutputParameters.suggestedLatency * 1000.0,
+                    outputParameters->suggestedLatency * 1000.0,
+                    PaUtil_LatencyGuardGetLatencySeconds(
+                            &stream->latencyGuard.plan ) * 1000.0 ));
+        }
+
+        PA_ENSURE( PaAlsaStream_Configure( stream, inputParameters,
+                configureOutputParameters, sampleRate, framesPerBuffer,
                 &inputLatency, &outputLatency, &hostBufferSizeMode ) );
+    }
     hostInputSampleFormat = stream->capture.hostSampleFormat | (!stream->capture.hostInterleaved ? paNonInterleaved : 0);
     hostOutputSampleFormat = stream->playback.hostSampleFormat | (!stream->playback.hostInterleaved ? paNonInterleaved : 0);
 
@@ -4422,6 +4518,7 @@ static void *CallbackThreadFunc( void *userData )
     snd_pcm_sframes_t startThreshold = 0;
     int callbackResult = paContinue;
     PaStreamCallbackFlags cbFlags = 0;  /* We might want to keep state across iterations */
+    PaTime guardBegin = 0.0;
     int streamStarted = 0;
 
     assert( stream );
@@ -4553,10 +4650,12 @@ static void *CallbackThreadFunc( void *userData )
 #endif
 
             CalculateTimeInfo( stream, &timeInfo );
+            PaStreamCallbackFlags guardStatusFlags = cbFlags;
             PaUtil_BeginBufferProcessing( &stream->bufferProcessor, &timeInfo, cbFlags );
             cbFlags = 0;
 
             /* CPU load measurement should include processing activity external to the stream callback */
+            guardBegin = PaUtil_GetTime();
             PaUtil_BeginCpuLoadMeasurement( &stream->cpuLoadMeasurer );
 
             framesGot = framesAvail;
@@ -4582,6 +4681,14 @@ static void *CallbackThreadFunc( void *userData )
                 PA_ENSURE( PaAlsaStream_EndProcessing( stream, framesGot, &xrun ) );
             }
             PaUtil_EndCpuLoadMeasurement( &stream->cpuLoadMeasurer, framesGot );
+
+            if( framesGot > 0 )
+            {
+                PaTime guardEnd = PaUtil_GetTime();
+                PaUtil_LatencyGuardRecordCallback( &stream->latencyGuard,
+                        framesGot, guardEnd, guardEnd - guardBegin,
+                        guardStatusFlags );
+            }
 
             if( 0 == framesGot )
             {

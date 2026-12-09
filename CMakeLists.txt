@@ -68,6 +68,8 @@ add_library(portaudio
   src/common/pa_dither.c
   src/common/pa_dither.h
   src/common/pa_endianness.h
+  src/common/pa_latencyguard.c
+  src/common/pa_latencyguard.h
   src/common/pa_front.c
   src/common/pa_hostapi.h
   src/common/pa_memorybarrier.h

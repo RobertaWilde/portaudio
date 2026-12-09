@@ -57,6 +57,7 @@
 /* PulseAudio headers */
 #include <stdio.h>
 #include <string.h>
+#include <stdlib.h>
 #include <unistd.h>
 #include <pulse/pulseaudio.h>
 
@@ -547,6 +548,7 @@ void PaPulseAudio_StreamUnderflowCb( pa_stream *s,
     }
 
     stream->outputUnderflows++;
+    PaUtil_LatencyGuardRecordOutputUnderflow( &stream->latencyGuard );
     pulseaudioOutputSampleSpec = (pa_buffer_attr *)pa_stream_get_buffer_attr(s);
     PA_DEBUG( ("Portaudio %s: PulseAudio '%s' with delay: %ld stream has underflowed\n",
                __FUNCTION__,
@@ -1318,6 +1320,61 @@ PaError OpenStream( struct PaUtilHostApiRepresentation *hostApi,
     PaUtil_InitializeCpuLoadMeasurer( &stream->cpuLoadMeasurer,
                                       sampleRate
                                     );
+
+    {
+        PaUtilLatencyGuardPlan guardPlan;
+        double guardBudgetSeconds = 0.0;
+        PaError guardResult;
+
+        if( outputParameters != NULL && outputParameters->suggestedLatency > 0.0 )
+            guardBudgetSeconds = outputParameters->suggestedLatency;
+        else if( inputParameters != NULL && inputParameters->suggestedLatency > 0.0 )
+            guardBudgetSeconds = inputParameters->suggestedLatency;
+
+        guardResult = PaUtil_LatencyGuardMakePlan( &guardPlan, sampleRate,
+                guardBudgetSeconds, framesPerBuffer, 0,
+                PA_UTIL_LATENCY_GUARD_DEFAULT_JITTER_SECONDS,
+                (double)framesPerBuffer
+                        * PA_UTIL_LATENCY_GUARD_DEFAULT_WORK_PER_FRAME_SECONDS,
+                PA_UTIL_LATENCY_GUARD_DEFAULT_SAFETY_SECONDS );
+
+        if( guardResult != paNoError && guardResult != paBufferTooSmall )
+        {
+            result = guardResult;
+            goto openstream_error;
+        }
+
+        PaUtil_LatencyGuardInitializeMonitor( &stream->latencyGuard, &guardPlan );
+    }
+
+    {
+        PaUtilLatencyGuardPolicy guardPolicy = PaUtil_LatencyGuardReadPolicy();
+        double requestedLatencySeconds = 0.0;
+
+        if( outputParameters != NULL && outputParameters->suggestedLatency > 0.0 )
+            requestedLatencySeconds = outputParameters->suggestedLatency;
+        else if( inputParameters != NULL && inputParameters->suggestedLatency > 0.0 )
+            requestedLatencySeconds = inputParameters->suggestedLatency;
+
+        if( guardPolicy == paUtilLatencyGuardPolicyStrict
+                && !stream->latencyGuard.plan.feasible )
+        {
+            result = paBufferTooSmall;
+            goto openstream_error;
+        }
+
+        if( guardPolicy == paUtilLatencyGuardPolicyFloor )
+        {
+            double effectiveLatencySeconds =
+                    PaUtil_LatencyGuardEffectiveLatencySeconds(
+                            &stream->latencyGuard.plan,
+                            requestedLatencySeconds );
+            stream->suggestedLatencyUSecs =
+                    (unsigned int)( effectiveLatencySeconds * 1.0e6 + 1.0 );
+            PA_DEBUG( ("PaPulseAudio: latency guard effective latency %.3f ms\n",
+                       effectiveLatencySeconds * 1000.0) );
+        }
+    }
 
     /* we assume a fixed host buffer size in this example, but the buffer processor
      * can also support bounded and unknown host buffer sizes by passing

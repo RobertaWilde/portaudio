@@ -49,6 +49,7 @@
 #include "pa_stream.h"
 #include "pa_cpuload.h"
 #include "pa_process.h"
+#include "pa_latencyguard.h"
 
 #include "pa_unix_util.h"
 #include "pa_ringbuffer.h"
@@ -114,6 +115,7 @@ typedef struct PaPulseAudio_Stream
     PaUtilStreamRepresentation streamRepresentation;
     PaUtilCpuLoadMeasurer cpuLoadMeasurer;
     PaUtilBufferProcessor bufferProcessor;
+    PaUtilLatencyGuardMonitor latencyGuard;
     PaPulseAudio_HostApiRepresentation *hostapi;
 
     unsigned long framesPerHostCallback;

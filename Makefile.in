@@ -53,6 +53,7 @@ COMMON_OBJS = \
 	src/common/pa_cpuload.o \
 	src/common/pa_dither.o \
 	src/common/pa_debugprint.o \
+	src/common/pa_latencyguard.o \
 	src/common/pa_front.o \
 	src/common/pa_process.o \
 	src/common/pa_stream.o \
@@ -173,7 +174,7 @@ SRC_DIRS = \
 SUBDIRS =
 @ENABLE_CXX_TRUE@SUBDIRS += bindings/cpp
 
-all: lib/$(PALIB) all-recursive tests examples selftests bin/paqa_dither bin/patest_converters
+all: lib/$(PALIB) all-recursive tests examples selftests bin/paqa_dither bin/patest_converters bin/patest_latencyguard
 
 tests: bin-stamp $(TESTS)
 
@@ -207,6 +208,10 @@ bin/paloopback: lib/$(PALIB) $(MAKEFILE) $(PAINC) $(LOOPBACK_OBJS)
 bin/patest_converters: lib/$(PALIB) $(MAKEFILE) $(PAINC) $(PATEST_CONVERTER_OBJS)
 	@WITH_ASIO_FALSE@ $(LIBTOOL) --mode=link $(CC) -o $@ $(CFLAGS) $(PATEST_CONVERTER_OBJS) lib/$(PALIB) $(LIBS)
 	@WITH_ASIO_TRUE@ $(LIBTOOL) --mode=link --tag=CXX $(CXX) -o $@ $(CXXFLAGS)  $(PATEST_CONVERTER_OBJS) lib/$(PALIB) $(LIBS)
+
+bin/patest_latencyguard: lib/$(PALIB) $(MAKEFILE) $(PAINC) test/patest_latencyguard.c
+	@WITH_ASIO_FALSE@ $(LIBTOOL) --mode=link $(CC) -o $@ $(CFLAGS) $(top_srcdir)/test/patest_latencyguard.c lib/.libs/libportaudio.a $(LIBS)
+	@WITH_ASIO_TRUE@  $(LIBTOOL) --mode=link --tag=CXX $(CXX) -o $@ $(CXXFLAGS) $(top_srcdir)/test/patest_latencyguard.c lib/.libs/libportaudio.a $(LIBS)
 
 bin/paqa_dither: lib/$(PALIB) $(MAKEFILE) $(PAINC) $(PAQA_DITHER_OBJS)
 	@WITH_ASIO_FALSE@ $(LIBTOOL) --mode=link $(CC) -o $@ $(CFLAGS) $(PAQA_DITHER_OBJS) lib/$(PALIB) $(LIBS)

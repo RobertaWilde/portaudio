@@ -282,6 +282,7 @@ static int _PaPulseAudio_ProcessAudio(PaPulseAudio_Stream *stream,
     void *bufferData = NULL;
     size_t pulseaudioOutputWritten = 0;
     size_t pulseaudioLength = length;
+    PaTime guardBegin = 0.0;
 
     /* If there is no specified per host buffer then
      * just generate one or but correct one in place
@@ -390,6 +391,7 @@ static int _PaPulseAudio_ProcessAudio(PaPulseAudio_Stream *stream,
                                          1 );
         }
 
+        guardBegin = PaUtil_GetTime();
         PaUtil_BeginCpuLoadMeasurement( &stream->cpuLoadMeasurer );
 
         /* When doing Portaudio Duplex one has to write and read same amount of data
@@ -450,6 +452,14 @@ static int _PaPulseAudio_ProcessAudio(PaPulseAudio_Stream *stream,
 
         PaUtil_EndCpuLoadMeasurement( &stream->cpuLoadMeasurer,
                                       hostFrameCount );
+
+        if( hostFrameCount > 0 )
+        {
+            PaTime guardEnd = PaUtil_GetTime();
+            PaUtil_LatencyGuardRecordCallback( &stream->latencyGuard,
+                    (unsigned long)hostFrameCount, guardEnd,
+                    guardEnd - guardBegin, 0 );
+        }
 
         /*
          * pa_stream_begin_write gives pointer to ring
